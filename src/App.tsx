@@ -5,7 +5,7 @@ import { loadData, saveData, uid } from './store';
 import { STRINGS, type Strings } from './i18n';
 import { Confetti } from './confetti';
 import { PriorityField, ReleaseDateField, TaskEditor, type TaskDraft } from './TaskFields';
-import { localDate, releaseDateLabel, shouldCommitEnter } from './taskMetadata';
+import { localDate, releaseDateLabel, releaseDateUrgency, shouldCommitEnter } from './taskMetadata';
 
 type FilterTab = 'active' | 'done';
 type EditorState = { key: string; taskId?: string; parentId?: string; draft: TaskDraft };
@@ -45,10 +45,6 @@ function startOfDay(ts: number) {
   return d.getTime();
 }
 function isToday(ts: number) { return startOfDay(ts) === startOfDay(Date.now()); }
-function daysDiff(a: number, b: number) {
-  return Math.round((startOfDay(a) - startOfDay(b)) / 86400000);
-}
-
 function toExternalHref(raw: string) {
   const href = raw.toLowerCase().startsWith('www.') ? `https://${raw}` : raw;
   try {
@@ -628,7 +624,8 @@ function ComposerRow({
       <div className="composer-meta">
         <PriorityField value={priority} onChange={onPriorityChange} label="新待办优先级" />
         <ReleaseDateField value={releaseDate} onChange={onReleaseDateChange} label="新待办上线日期" icon
-          text={releaseDate ? `上线 ${releaseDateLabel(releaseDate, today)}` : '上线日期'} />
+          urgency={releaseDateUrgency(releaseDate, today)}
+          text={releaseDate ? releaseDateLabel(releaseDate, today) : '日期'} />
       </div>
     </section>
   );
@@ -728,20 +725,11 @@ function TaskRow({
   onTogglePinned: () => void;
   onMouseDown: (e: React.MouseEvent) => void;
 }) {
-  const ageDays = daysDiff(Date.now(), task.createdAt);
-  const stale = task.status !== 'done' && ageDays >= 3;
-  const overdue = task.status !== 'done' && Boolean(task.releaseDate && task.releaseDate < today);
-
-  let tail: string | null = null;
-  if (task.status === 'done' && task.doneAt) {
-    tail = isToday(task.doneAt) ? formatHM(task.doneAt) : formatMD(task.doneAt);
-  } else if (stale) {
-    tail = t.rowDays(ageDays);
-  }
+  const urgency = task.status === 'active' ? releaseDateUrgency(task.releaseDate, today) : undefined;
 
   return (
     <div
-      className={`row row-${task.status} ${task.pinned ? 'row-pinned' : ''} ${stale ? 'row-stale' : ''} ${dragging ? 'row-dragging' : ''} ${dropTarget ? 'row-drop-target' : ''}`}
+      className={`row row-${task.status} ${task.pinned ? 'row-pinned' : ''} ${dragging ? 'row-dragging' : ''} ${dropTarget ? 'row-drop-target' : ''}`}
       data-task-id={task.id}
       onMouseDown={onMouseDown}
       onDoubleClick={(event) => {
@@ -763,18 +751,15 @@ function TaskRow({
       </button>
 
       <div className="row-body">
-        <TaskText text={task.text} title={t.rowEditTooltip} />
+        <TaskText text={task.text} title={task.text} />
         <div className="row-meta">
           <PriorityField value={task.priority} label={`${task.text} 优先级`} disabled={!interactive}
             onChange={(priority) => onMetadataChange({ priority })} />
-          <span className="meta-separator" aria-hidden="true">·</span>
           <ReleaseDateField value={task.releaseDate} label={`${task.text} 上线日期`} disabled={!interactive}
-            overdue={overdue} onChange={(releaseDate) => onMetadataChange({ releaseDate })}
-            text={task.releaseDate ? `${overdue ? '已过计划 · ' : '上线 '}${releaseDateLabel(task.releaseDate, today)}` : '未设上线日期'} />
+            urgency={urgency} icon={!task.releaseDate} onChange={(releaseDate) => onMetadataChange({ releaseDate })}
+            text={task.releaseDate ? releaseDateLabel(task.releaseDate, today) : ''} />
         </div>
       </div>
-
-      {tail && <span className="row-tail">{tail}</span>}
 
       <div className="row-actions">
         <button className="mini-btn" title={t.rowAddChildTitle} onClick={onAddChild}>
@@ -908,13 +893,3 @@ function SettingsPanel({
     </div>
   );
 }
-
-function formatHM(ts: number) {
-  const d = new Date(ts);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-function formatMD(ts: number) {
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
-function pad(n: number) { return n < 10 ? `0${n}` : `${n}`; }

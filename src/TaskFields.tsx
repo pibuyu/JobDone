@@ -6,7 +6,7 @@ import { DayPicker } from 'react-day-picker';
 import { zhCN } from 'react-day-picker/locale';
 import 'react-day-picker/style.css';
 import type { TaskPriority } from './types';
-import { localDate, normalizePriority, releaseDateLabel, shouldCommitEnter } from './taskMetadata';
+import { localDate, normalizePriority, releaseDateLabel, releaseDateUrgency, shouldCommitEnter } from './taskMetadata';
 
 export interface TaskDraft {
   text: string;
@@ -43,13 +43,13 @@ export function PriorityField({ value, onChange, label, disabled = false, expand
   );
 }
 
-export function ReleaseDateField({ value, onChange, label, text, disabled = false, overdue = false, icon = false }: {
+export function ReleaseDateField({ value, onChange, label, text, disabled = false, urgency, icon = false }: {
   value?: string;
   onChange: (value: string | undefined) => void;
   label: string;
   text: string;
   disabled?: boolean;
-  overdue?: boolean;
+  urgency?: ReturnType<typeof releaseDateUrgency>;
   icon?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -57,6 +57,9 @@ export function ReleaseDateField({ value, onChange, label, text, disabled = fals
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const dialogId = useId();
+  const description = urgency
+    ? urgency.overdue ? `已逾期 ${-urgency.days} 天` : urgency.days === 0 ? '今天' : `剩余 ${urgency.days} 天`
+    : undefined;
 
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 
@@ -99,11 +102,13 @@ export function ReleaseDateField({ value, onChange, label, text, disabled = fals
   const portalRoot = buttonRef.current?.closest('dialog') || buttonRef.current?.closest('.app');
   return (
     <>
-      <button type="button" ref={buttonRef} className={`date-field ${overdue ? 'date-overdue' : ''}`}
-        aria-label={label} title={value ? `${label}：${value}` : label} aria-haspopup="dialog"
+      <button type="button" ref={buttonRef} className={`date-field ${urgency?.overdue ? 'date-overdue' : ''}`}
+        style={{ color: urgency?.color }} data-date-tier={urgency?.tier}
+        aria-label={label} aria-description={description}
+        title={[value ? `${label}：${value}` : label, description].filter(Boolean).join('，')} aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? dialogId : undefined} disabled={disabled}
         onClick={() => setOpen((previous) => !previous)}>
-        {icon && <CalendarDays size={13} aria-hidden="true" />}<span>{text}</span>
+        {icon && <CalendarDays size={13} aria-hidden="true" />}{text && <span>{text}</span>}
       </button>
       {open && portalRoot && createPortal(
         <div id={dialogId} className="calendar-panel" ref={panelRef} style={position} role="dialog" aria-label={label}
@@ -168,9 +173,9 @@ export function TaskEditor({ initialValue, visible, isChild, onSave, onCancel }:
           <PriorityField value={draft.priority} label="事项优先级" expanded
             onChange={(priority) => setDraft((previous) => ({ ...previous, priority }))} />
         </div>
-        <div className="editor-field"><span>上线日期</span>
+        <div className="editor-field"><span>日期</span>
           <ReleaseDateField value={draft.releaseDate} label="事项上线日期" disabled={!visible} icon
-            text={draft.releaseDate ? releaseDateLabel(draft.releaseDate, localDate()) : '未设上线日期'}
+            text={draft.releaseDate ? releaseDateLabel(draft.releaseDate, localDate()) : '未设置'}
             onChange={(releaseDate) => setDraft((previous) => ({ ...previous, releaseDate }))} />
         </div>
         <footer className="editor-footer">

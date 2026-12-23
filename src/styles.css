@@ -64,8 +64,7 @@ button { font-family: inherit; }
 .app-unfocused .row button,
 .app-unfocused .row select,
 .app-unfocused .row a,
-.app-unfocused .row-text,
-.app-unfocused .row-edit {
+.app-unfocused .row-text {
   pointer-events: none;
 }
 .app-unfocused .row:hover {
@@ -78,9 +77,6 @@ button { font-family: inherit; }
   opacity: 0;
   transform: translate(3px, -50%);
   pointer-events: none;
-}
-.app-unfocused .row:hover .row-tail {
-  opacity: 1;
 }
 
 .confetti-canvas {
@@ -253,8 +249,8 @@ button { font-family: inherit; }
   position: relative;
 }
 .task-children {
-  margin-left: clamp(0px, calc(100% - 210px), 14px);
-  padding-left: clamp(0px, calc(100% - 210px), 9px);
+  margin-left: clamp(0px, calc(100% - 260px), 14px);
+  padding-left: clamp(0px, calc(100% - 260px), 9px);
   border-left: 1px solid rgba(255,255,255,0.08);
 }
 
@@ -272,11 +268,11 @@ button { font-family: inherit; }
   overflow-wrap: anywhere;
 }
 
-/* Keep actions aligned with the title; metadata wraps independently. */
+/* Reserve the trailing controls so hovering cannot move or cover task text. */
 .row {
   --row-color: rgba(255, 255, 255, 0.18);
-  display: grid; grid-template-columns: 17px minmax(0, 1fr) 67px; align-items: start;
-  gap: 6px;
+  display: grid; grid-template-columns: 17px minmax(0, 1fr) 63px; align-items: center;
+  gap: 4px;
   padding: 4px 6px 4px 9px;
   border-radius: 7px;
   margin-bottom: 1px;
@@ -288,7 +284,6 @@ button { font-family: inherit; }
 }
 .row:active { cursor: grabbing; }
 .row:hover { background: var(--surface-hover); }
-.row:hover .row-tail { opacity: 0; }
 .row-pinned {
   --row-color: var(--amber);
   background: rgba(255, 181, 71, 0.11);
@@ -335,7 +330,6 @@ button { font-family: inherit; }
   text-decoration-color: rgba(244, 245, 250, 0.4);
   color: var(--text);
 }
-.row-stale .row-tail { color: var(--amber); }
 
 .check {
   flex-shrink: 0;
@@ -347,7 +341,6 @@ button { font-family: inherit; }
   cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   transition: border-color 140ms, background 140ms, transform 140ms;
-  margin-top: max(0px, calc((var(--user-font-size) * 1.35 - 17px) / 2));
 }
 .check:hover { border-color: var(--green); transform: scale(1.06); }
 .check-done {
@@ -361,7 +354,10 @@ button { font-family: inherit; }
   100% { transform: scale(1); }
 }
 
-.row-body { flex: 1; min-width: 0; }
+.row-body {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 6px; min-width: 0;
+}
 .row-text {
   font-size: var(--user-font-size); line-height: 1.35;
   color: var(--text);
@@ -384,30 +380,6 @@ button { font-family: inherit; }
 .row-link:hover {
   color: #b7edff;
 }
-.row-tail {
-  font-size: 9.5px;
-  color: var(--text-faint);
-  flex-shrink: 0;
-  margin-right: 2px;
-  font-variant-numeric: tabular-nums;
-  transition: opacity 140ms;
-  position: absolute; right: 8px; top: 7px;
-}
-
-.row-edit {
-  width: 100%;
-  font-size: var(--user-font-size);
-  line-height: 1.35;
-  border: 0;
-  background: rgba(255,255,255,0.06);
-  color: var(--text);
-  padding: 2px 5px;
-  border-radius: 5px;
-  outline: 1.5px solid rgba(124, 92, 255, 0.5);
-  font-family: inherit;
-  user-select: text;
-}
-
 .row-actions {
   position: relative;
   display: flex; gap: 0;
@@ -417,7 +389,7 @@ button { font-family: inherit; }
   transition: opacity 140ms, transform 140ms;
   background: var(--surface-hover);
   border-radius: 6px;
-  padding: 0 2px;
+  padding: 0;
   pointer-events: none;
 }
 .row:hover .row-actions, .row:focus-within .row-actions {
@@ -425,7 +397,6 @@ button { font-family: inherit; }
   transform: translateX(0);
   pointer-events: auto;
 }
-.row:focus-within .row-tail { opacity: 0; }
 .app-unfocused .row-actions { visibility: hidden; pointer-events: none; }
 .mini-btn {
   width: 21px; height: 21px;
@@ -567,12 +538,14 @@ button { font-family: inherit; }
 }
 
 .row-meta {
-  display: flex; align-items: center; flex-wrap: wrap;
-  gap: 2px 4px; min-width: 0; margin-top: 2px;
-  font-size: max(11px, calc(var(--user-font-size) - 2px));
+  display: flex; align-items: center;
+  gap: 4px; white-space: nowrap;
+  font-size: clamp(11px, calc(var(--user-font-size) - 2px), 13px);
   line-height: 1.4; color: var(--text-dim);
 }
-.meta-separator { color: var(--text-faint); }
+.row-meta .priority-select { appearance: none; width: 2.4em; min-width: 2.4em; text-align: center; }
+.row-meta .date-field { min-width: 5.2ch; flex-shrink: 0; justify-content: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
+.row-meta .date-field span { white-space: nowrap; overflow-wrap: normal; }
 .priority-select {
   width: 3em; min-width: 3em; padding: 1px 0; border: 0; border-radius: 4px;
   background: transparent; font: inherit; font-weight: 600;
@@ -591,14 +564,14 @@ button { font-family: inherit; }
 .date-field span { min-width: 0; overflow-wrap: anywhere; }
 .date-field svg { flex-shrink: 0; }
 .date-field:hover, .priority-select:hover { background: var(--surface-hover); }
-.date-overdue { color: #ff8aa5; }
+.date-overdue { color: #ff3030; font-weight: 800; }
 .date-field:disabled, .priority-select:disabled, .check:disabled { opacity: 1; cursor: default; }
 .date-field:focus-visible, .priority-select:focus-visible,
 .calendar-panel button:focus-visible, .task-editor button:focus-visible {
   outline: 2px solid #beb3ff; outline-offset: 2px;
 }
 .app-unfocused .row { grid-template-columns: 17px minmax(0, 1fr); }
-.app-unfocused .row-actions, .app-unfocused .row-tail { display: none; }
+.app-unfocused .row-actions { display: none; }
 
 .calendar-panel {
   position: fixed; z-index: 60;
