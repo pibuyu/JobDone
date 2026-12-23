@@ -1,10 +1,14 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppData, Task, TaskStatus } from './types';
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import type { AppData, Task, TaskPriority, TaskStatus } from './types';
 import { loadData, saveData, uid } from './store';
 import { STRINGS, type Strings } from './i18n';
 import { Confetti } from './confetti';
+import { PriorityField, ReleaseDateField, TaskEditor, type TaskDraft } from './TaskFields';
+import { localDate, releaseDateLabel, shouldCommitEnter } from './taskMetadata';
 
 type FilterTab = 'active' | 'done';
+type EditorState = { key: string; taskId?: string; parentId?: string; draft: TaskDraft };
 
 const DEFAULT_FONT_SIZE = 13;
 const DEFAULT_FONT_COLOR = '#f4f5fa';
@@ -14,9 +18,6 @@ const COLOR_PRESETS = ['#f4f5fa', '#ffffff', '#d8f7ff', '#c7f7d4', '#ffe6a7', '#
 const URL_PATTERN = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?，。；：！？、]+$/;
 const COMPACT_MAX_VISIBLE_ROWS = 9;
-const COMPACT_TITLEBAR_HEIGHT = 30;
-const COMPACT_VERTICAL_PADDING = 14;
-const COMPACT_EMPTY_VERTICAL_PADDING = 30;
 
 type TextPart = { kind: 'text'; text: string } | { kind: 'link'; text: string; href: string };
 
@@ -46,11 +47,6 @@ function startOfDay(ts: number) {
 function isToday(ts: number) { return startOfDay(ts) === startOfDay(Date.now()); }
 function daysDiff(a: number, b: number) {
   return Math.round((startOfDay(a) - startOfDay(b)) / 86400000);
-}
-
-function shouldCommitEnter(e: React.KeyboardEvent<HTMLInputElement>) {
-  const native = e.nativeEvent as KeyboardEvent;
-  return e.key === 'Enter' && !native.isComposing && !(e as any).isComposing && e.keyCode !== 229;
 }
 
 function toExternalHref(raw: string) {
@@ -128,18 +124,6 @@ function countRootTasks(tasks: Task[]) {
   return counts;
 }
 
-function countVisibleTaskRows(tasks: Task[]) {
-  let rows = 0;
-  const visit = (taskList: Task[]) => {
-    for (const task of taskList) {
-      rows += 1;
-      visit(task.children || []);
-    }
-  };
-  visit(tasks);
-  return rows;
-}
-
 function findTaskById(tasks: Task[], id: string): Task | null {
   for (const task of tasks) {
     if (task.id === id) return task;
@@ -211,14 +195,17 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<FilterTab>('active');
   const [draft, setDraft] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingText, setEditingText] = useState('');
+  const [draftPriority, setDraftPriority] = useState<TaskPriority>('P2');
+  const [draftReleaseDate, setDraftReleaseDate] = useState<string>();
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [today, setToday] = useState(localDate);
   const [showSettings, setShowSettings] = useState(false);
   const [controlsExpanded, setControlsExpanded] = useState(true);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [confettiTick, setConfettiTick] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLElement>(null);
 
   // Pointer-based drag state — refs so the document-level listener reads
   // current values without re-binding on every render.
@@ -261,32 +248,47 @@ export default function App() {
     saveData(data);
   }, [data, loaded]);
 
+  useEffect(() => {
+    const updateDay = () => setToday(localDate());
+    const timer = window.setInterval(updateDay, 60000);
+    window.addEventListener('focus', updateDay);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', updateDay); };
+  }, []);
+
   const tasks = data.tasks;
 
   const counts = useMemo(() => countRootTasks(tasks), [tasks]);
 
   const visible = useMemo(() => filterTaskTree(tasks, filter), [tasks, filter]);
-  const visibleRows = useMemo(() => countVisibleTaskRows(visible), [visible]);
-
   useEffect(() => {
-    if (showSettings || !loaded) return;
-    if (controlsExpanded) {
-      window.jobdone?.restoreExpandedHeight?.();
-      return;
+    if (loaded && controlsExpanded && !showSettings) window.jobdone?.restoreExpandedHeight?.();
+  }, [controlsExpanded, loaded, showSettings]);
+
+  useLayoutEffect(() => {
+    if (controlsExpanded || showSettings || !loaded || !listRef.current) return;
+    const list = listRef.current;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('.row')).slice(0, COMPACT_MAX_VISIBLE_ROWS);
+    const empty = list.querySelector<HTMLElement>('.empty');
+    let lastHeight = 0;
+    let frame = 0;
+    function measure() {
+      const style = getComputedStyle(list);
+      const lastRow = rows[rows.length - 1];
+      const contentHeight = lastRow
+        ? lastRow.getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop
+          + parseFloat(getComputedStyle(lastRow).marginBottom) + parseFloat(style.paddingBottom)
+        : (empty?.getBoundingClientRect().height || 0) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      const titleHeight = list.parentElement?.querySelector('.titlebar')?.getBoundingClientRect().height || 30;
+      const height = Math.ceil(titleHeight + contentHeight + 2);
+      if (height !== lastHeight) { lastHeight = height; window.jobdone?.setCompactHeight?.(height); }
     }
-    const fontSize = clampFontSize(data.settings.fontSize);
-    if (visibleRows === 0) {
-      window.jobdone?.setCompactHeight?.(
-        COMPACT_TITLEBAR_HEIGHT + Math.ceil(fontSize * 1.55) + COMPACT_EMPTY_VERTICAL_PADDING
-      );
-      return;
-    }
-    const rows = Math.min(COMPACT_MAX_VISIBLE_ROWS, visibleRows);
-    const rowHeight = fontSize + 17;
-    window.jobdone?.setCompactHeight?.(
-      rows * rowHeight + COMPACT_TITLEBAR_HEIGHT + COMPACT_VERTICAL_PADDING
-    );
-  }, [controlsExpanded, data.settings.fontSize, loaded, showSettings, visibleRows]);
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    observer.observe(list);
+    rows.forEach((row) => observer.observe(row));
+    if (empty) observer.observe(empty);
+    measure();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [controlsExpanded, data.settings.fontSize, loaded, showSettings, visible]);
 
   function addTask() {
     const text = draft.trim();
@@ -294,6 +296,8 @@ export default function App() {
     const task: Task = {
       id: uid(),
       text,
+      priority: draftPriority,
+      releaseDate: draftReleaseDate,
       status: 'active',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -302,21 +306,22 @@ export default function App() {
     };
     setData((d) => ({ ...d, tasks: [task, ...d.tasks] }));
     setDraft('');
+    setDraftPriority('P2');
+    setDraftReleaseDate(undefined);
+    setFilter('active');
+    inputRef.current?.focus();
   }
 
   function addChildTask(parentId: string) {
-    const child: Task = {
-      id: uid(),
-      text: '',
-      status: 'active',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      pinned: false,
-      children: [],
-    };
-    setData((d) => ({ ...d, tasks: addChildToTree(d.tasks, parentId, child) }));
-    setEditingId(child.id);
-    setEditingText('');
+    const parent = findTaskById(tasks, parentId);
+    if (!parent) return;
+    setEditor({ key: uid(), parentId, draft: { text: '', priority: parent.priority } });
+  }
+
+  function updateMetadata(id: string, patch: Partial<Pick<Task, 'priority' | 'releaseDate'>>) {
+    setData((d) => ({ ...d, tasks: updateTaskTree(d.tasks, id, (task) => ({
+      ...task, ...patch, updatedAt: Date.now(),
+    })) }));
   }
 
   function togglePinned(id: string) {
@@ -408,8 +413,8 @@ export default function App() {
   function startRowDrag(taskId: string, e: React.MouseEvent) {
     if (!controlsExpanded) return;
     const target = e.target as HTMLElement;
-    if (target.closest('button, input, a')) return;
-    if (editingId === taskId) return;
+    if (target.closest('button, input, select, a')) return;
+    if (editor) return;
     if (e.button !== 0) return;
     dragStartRef.current = { x: e.clientX, y: e.clientY, id: taskId };
   }
@@ -423,30 +428,21 @@ export default function App() {
   }
 
   function startEdit(task: Task) {
-    setEditingId(task.id);
-    setEditingText(task.text);
+    setEditor({ key: uid(), taskId: task.id, draft: {
+      text: task.text, priority: task.priority, releaseDate: task.releaseDate,
+    } });
   }
 
-  function commitEdit() {
-    if (!editingId) return;
-    const id = editingId;
-    const text = editingText.trim();
-    if (!text) {
-      removeTask(id);
-    } else {
-      setData((d) => ({
-        ...d,
-        tasks: updateTaskTree(d.tasks, id, (task) => ({ ...task, text, updatedAt: Date.now() })),
-      }));
-    }
-    setEditingId(null);
-    setEditingText('');
-  }
-
-  function cancelEdit() {
-    if (editingId && !editingText.trim()) removeTask(editingId);
-    setEditingId(null);
-    setEditingText('');
+  function saveEditor(draft: TaskDraft) {
+    if (!editor) return;
+    const now = Date.now();
+    setData((d) => ({ ...d, tasks: editor.taskId
+      ? updateTaskTree(d.tasks, editor.taskId, (task) => ({ ...task, ...draft, updatedAt: now }))
+      : addChildToTree(d.tasks, editor.parentId!, {
+        ...draft, id: uid(), status: 'active', createdAt: now, updatedAt: now, pinned: false, children: [],
+      }),
+    }));
+    setEditor(null);
   }
 
   function setFontSize(next: number) {
@@ -534,6 +530,11 @@ export default function App() {
           onSubmit={addTask}
           placeholder={placeholder}
           inputRef={inputRef}
+          priority={draftPriority}
+          releaseDate={draftReleaseDate}
+          onPriorityChange={setDraftPriority}
+          onReleaseDateChange={setDraftReleaseDate}
+          today={today}
         />
       )}
 
@@ -544,7 +545,7 @@ export default function App() {
         </nav>
       )}
 
-      <main className="list">
+      <main className="list" ref={listRef}>
         {visible.length === 0 ? (
           <div className="empty">
             {filter === 'done' ? t.emptyDone :
@@ -556,14 +557,12 @@ export default function App() {
               key={task.id}
               t={t}
               task={task}
-              editingId={editingId}
-              editingText={editingText}
+              interactive={showControls}
+              today={today}
               draggedId={draggedId}
               dropTargetId={dropTargetId}
               onEditStart={startEdit}
-              onEditChange={setEditingText}
-              onEditCommit={commitEdit}
-              onEditCancel={cancelEdit}
+              onMetadataChange={updateMetadata}
               onAddChild={addChildTask}
               onDelete={removeTask}
               onToggleDone={toggleDone}
@@ -584,12 +583,15 @@ export default function App() {
           )}
         </footer>
       )}
+      {editor && <TaskEditor key={editor.key} initialValue={editor.draft} visible={showControls}
+        isChild={Boolean(editor.parentId)} onSave={saveEditor} onCancel={() => setEditor(null)} />}
     </div>
   );
 }
 
 function ComposerRow({
   t, draft, setDraft, onSubmit, placeholder, inputRef,
+  priority, releaseDate, onPriorityChange, onReleaseDateChange, today,
 }: {
   t: Strings;
   draft: string;
@@ -597,9 +599,15 @@ function ComposerRow({
   onSubmit: () => void;
   placeholder: string;
   inputRef: React.RefObject<HTMLInputElement>;
+  priority: TaskPriority;
+  releaseDate?: string;
+  onPriorityChange: (value: TaskPriority) => void;
+  onReleaseDateChange: (value: string | undefined) => void;
+  today: string;
 }) {
   return (
     <section className="composer">
+      <div className="composer-top">
       <input
         ref={inputRef}
         value={draft}
@@ -612,9 +620,16 @@ function ComposerRow({
         }}
         placeholder={placeholder}
         className="composer-input"
+        aria-label="新待办"
         autoFocus
       />
-      <button className="composer-btn" onClick={onSubmit} disabled={!draft.trim()}>{t.add}</button>
+      <button className="composer-btn" onClick={onSubmit} disabled={!draft.trim()} title="添加待办" aria-label="添加待办"><Plus size={16} /></button>
+      </div>
+      <div className="composer-meta">
+        <PriorityField value={priority} onChange={onPriorityChange} label="新待办优先级" />
+        <ReleaseDateField value={releaseDate} onChange={onReleaseDateChange} label="新待办上线日期" icon
+          text={releaseDate ? `上线 ${releaseDateLabel(releaseDate, today)}` : '上线日期'} />
+      </div>
     </section>
   );
 }
@@ -630,20 +645,18 @@ function Tab({ label, count, active, onClick }: { label: string; count: number; 
 
 function TaskNode({
   t, task,
-  editingId, editingText, draggedId, dropTargetId,
-  onEditStart, onEditChange, onEditCommit, onEditCancel,
+  interactive, today, draggedId, dropTargetId,
+  onEditStart, onMetadataChange,
   onAddChild, onDelete, onToggleDone, onTogglePinned, onMouseDown,
 }: {
   t: Strings;
   task: Task;
-  editingId: string | null;
-  editingText: string;
+  interactive: boolean;
+  today: string;
   draggedId: string | null;
   dropTargetId: string | null;
   onEditStart: (task: Task) => void;
-  onEditChange: (s: string) => void;
-  onEditCommit: () => void;
-  onEditCancel: () => void;
+  onMetadataChange: (id: string, patch: Partial<Pick<Task, 'priority' | 'releaseDate'>>) => void;
   onAddChild: (id: string) => void;
   onDelete: (id: string) => void;
   onToggleDone: (id: string) => void;
@@ -656,14 +669,12 @@ function TaskNode({
       <TaskRow
         t={t}
         task={task}
-        editing={editingId === task.id}
-        editingText={editingText}
+        interactive={interactive}
+        today={today}
         dragging={draggedId === task.id}
         dropTarget={dropTargetId === task.id && draggedId !== task.id}
         onEditStart={() => onEditStart(task)}
-        onEditChange={onEditChange}
-        onEditCommit={onEditCommit}
-        onEditCancel={onEditCancel}
+        onMetadataChange={(patch) => onMetadataChange(task.id, patch)}
         onAddChild={() => onAddChild(task.id)}
         onDelete={() => onDelete(task.id)}
         onToggleDone={() => onToggleDone(task.id)}
@@ -677,14 +688,12 @@ function TaskNode({
               key={child.id}
               t={t}
               task={child}
-              editingId={editingId}
-              editingText={editingText}
+              interactive={interactive}
+              today={today}
               draggedId={draggedId}
               dropTargetId={dropTargetId}
               onEditStart={onEditStart}
-              onEditChange={onEditChange}
-              onEditCommit={onEditCommit}
-              onEditCancel={onEditCancel}
+              onMetadataChange={onMetadataChange}
               onAddChild={onAddChild}
               onDelete={onDelete}
               onToggleDone={onToggleDone}
@@ -700,21 +709,19 @@ function TaskNode({
 
 function TaskRow({
   t, task,
-  editing, editingText, dragging, dropTarget,
-  onEditStart, onEditChange, onEditCommit, onEditCancel,
+  interactive, today, dragging, dropTarget,
+  onEditStart, onMetadataChange,
   onAddChild, onDelete, onToggleDone, onTogglePinned,
   onMouseDown,
 }: {
   t: Strings;
   task: Task;
-  editing: boolean;
-  editingText: string;
+  interactive: boolean;
+  today: string;
   dragging: boolean;
   dropTarget: boolean;
   onEditStart: () => void;
-  onEditChange: (s: string) => void;
-  onEditCommit: () => void;
-  onEditCancel: () => void;
+  onMetadataChange: (patch: Partial<Pick<Task, 'priority' | 'releaseDate'>>) => void;
   onAddChild: () => void;
   onDelete: () => void;
   onToggleDone: () => void;
@@ -723,6 +730,7 @@ function TaskRow({
 }) {
   const ageDays = daysDiff(Date.now(), task.createdAt);
   const stale = task.status !== 'done' && ageDays >= 3;
+  const overdue = task.status !== 'done' && Boolean(task.releaseDate && task.releaseDate < today);
 
   let tail: string | null = null;
   if (task.status === 'done' && task.doneAt) {
@@ -736,12 +744,16 @@ function TaskRow({
       className={`row row-${task.status} ${task.pinned ? 'row-pinned' : ''} ${stale ? 'row-stale' : ''} ${dragging ? 'row-dragging' : ''} ${dropTarget ? 'row-drop-target' : ''}`}
       data-task-id={task.id}
       onMouseDown={onMouseDown}
+      onDoubleClick={(event) => {
+        if (interactive && !(event.target as HTMLElement).closest('button, select, input, a')) onEditStart();
+      }}
     >
       <span className="row-rail" />
       <button
         className={`check ${task.status === 'done' ? 'check-done' : ''}`}
         title={task.status === 'done' ? t.rowUnmarkDoneTitle : t.rowMarkDoneTitle}
         onClick={onToggleDone}
+        disabled={!interactive}
       >
         {task.status === 'done' && (
           <svg viewBox="0 0 16 16" width="12" height="12">
@@ -751,28 +763,18 @@ function TaskRow({
       </button>
 
       <div className="row-body">
-        {editing ? (
-          <input
-            className="row-edit"
-            value={editingText}
-            onChange={(e) => onEditChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (shouldCommitEnter(e)) {
-                e.preventDefault();
-                onEditCommit();
-              }
-              else if (e.key === 'Escape') onEditCancel();
-            }}
-            onBlur={onEditCommit}
-            placeholder={t.childPlaceholder}
-            autoFocus
-          />
-        ) : (
-          <TaskText text={task.text} onEditStart={onEditStart} title={t.rowEditTooltip} />
-        )}
+        <TaskText text={task.text} title={t.rowEditTooltip} />
+        <div className="row-meta">
+          <PriorityField value={task.priority} label={`${task.text} 优先级`} disabled={!interactive}
+            onChange={(priority) => onMetadataChange({ priority })} />
+          <span className="meta-separator" aria-hidden="true">·</span>
+          <ReleaseDateField value={task.releaseDate} label={`${task.text} 上线日期`} disabled={!interactive}
+            overdue={overdue} onChange={(releaseDate) => onMetadataChange({ releaseDate })}
+            text={task.releaseDate ? `${overdue ? '已过计划 · ' : '上线 '}${releaseDateLabel(task.releaseDate, today)}` : '未设上线日期'} />
+        </div>
       </div>
 
-      {tail && !editing && <span className="row-tail">{tail}</span>}
+      {tail && <span className="row-tail">{tail}</span>}
 
       <div className="row-actions">
         <button className="mini-btn" title={t.rowAddChildTitle} onClick={onAddChild}>
@@ -797,10 +799,10 @@ function TaskRow({
   );
 }
 
-function TaskText({ text, onEditStart, title }: { text: string; onEditStart: () => void; title: string }) {
+function TaskText({ text, title }: { text: string; title: string }) {
   const parts = useMemo(() => splitTextLinks(text), [text]);
   return (
-    <span className="row-text" onDoubleClick={onEditStart} title={title}>
+    <span className="row-text" title={title}>
       {parts.map((part, index) => {
         if (part.kind === 'text') return <span key={index}>{part.text}</span>;
         return (

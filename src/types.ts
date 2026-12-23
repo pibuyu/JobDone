@@ -1,8 +1,12 @@
 export type TaskStatus = 'active' | 'done';
+export type TaskPriority = 'P0' | 'P1' | 'P2';
 
 export interface Task {
   id: string;
   text: string;
+  priority: TaskPriority;
+  // A local calendar date, never a UTC timestamp.
+  releaseDate?: string;
   status: TaskStatus;
   createdAt: number;
   updatedAt: number;

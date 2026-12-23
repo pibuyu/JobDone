@@ -205,7 +205,9 @@ ipcMain.handle('window:set-always-on-top', (_evt, flag) => {
 });
 ipcMain.handle('window:set-compact-height', (_evt, height) => {
   if (!mainWindow) return false;
-  const nextHeight = Math.max(compactMinHeight, Math.min(340, Math.round(Number(height) || compactMinHeight)));
+  const workArea = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+  const maxHeight = Math.min(640, workArea.height - 32);
+  const nextHeight = Math.max(compactMinHeight, Math.min(maxHeight, Math.round(Number(height) || compactMinHeight)));
   if (!compactMode) expandedHeight = Math.max(expandedMinHeight, mainWindow.getSize()[1]);
   compactMode = true;
   mainWindow.setMinimumSize(280, compactMinHeight);

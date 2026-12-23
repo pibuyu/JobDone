@@ -1,4 +1,5 @@
 import type { AppData, Task } from './types';
+import { normalizePriority, normalizeReleaseDate } from './taskMetadata';
 
 const STORAGE_KEY = 'jobdone:data';
 const DEFAULT_FONT_SIZE = 13;
@@ -28,6 +29,8 @@ function normalizeTask(task: Task & { workload?: unknown; children?: unknown; st
   return {
     ...rest,
     status,
+    priority: normalizePriority(rest.priority),
+    releaseDate: normalizeReleaseDate(rest.releaseDate),
     doneAt: status === 'done' ? rest.doneAt : undefined,
     pinned: Boolean(rest.pinned),
     children: Array.isArray(children) ? children.map((child) => normalizeTask(child as Task)) : [],

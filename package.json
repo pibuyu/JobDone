@@ -114,7 +114,10 @@
     "wait-on": "^7.2.0"
   },
   "dependencies": {
+    "date-fns": "4.1.0",
+    "lucide-react": "1.95.0",
     "react": "^18.3.1",
+    "react-day-picker": "9.14.0",
     "react-dom": "^18.3.1"
   }
 }
