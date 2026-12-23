@@ -263,7 +263,8 @@ export default function App() {
   useLayoutEffect(() => {
     if (controlsExpanded || showSettings || !loaded || !listRef.current) return;
     const list = listRef.current;
-    const rows = Array.from(list.querySelectorAll<HTMLElement>('.row')).slice(0, COMPACT_MAX_VISIBLE_ROWS);
+    const allRows = Array.from(list.querySelectorAll<HTMLElement>('.row'));
+    const rows = allRows.slice(0, COMPACT_MAX_VISIBLE_ROWS);
     const empty = list.querySelector<HTMLElement>('.empty');
     let lastHeight = 0;
     let frame = 0;
@@ -272,7 +273,8 @@ export default function App() {
       const lastRow = rows[rows.length - 1];
       const contentHeight = lastRow
         ? lastRow.getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop
-          + parseFloat(getComputedStyle(lastRow).marginBottom) + parseFloat(style.paddingBottom)
+          + (allRows.length > rows.length ? 0
+            : parseFloat(getComputedStyle(lastRow).marginBottom) + parseFloat(style.paddingBottom))
         : (empty?.getBoundingClientRect().height || 0) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
       const titleHeight = list.parentElement?.querySelector('.titlebar')?.getBoundingClientRect().height || 30;
       const height = Math.ceil(titleHeight + contentHeight + 2);
